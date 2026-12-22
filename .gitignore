@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+.venv/
+/runs/**
+!/runs/**/
+!/runs/**/best.pt
+*.log
+hw8_*.out
+hw8_*.err
+*.tmp
+
+# Instructor-only preparation files; remove before distributing the starter.
+/data/tinystories/
+/data/.prepare-*/
+*.zip
+.DS_Store

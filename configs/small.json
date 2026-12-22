@@ -1,0 +1,14 @@
+{
+  "train": {
+    "batch_size": 16,
+    "max_steps": 5000,
+    "learning_rate": 0.0003,
+    "weight_decay": 0.1,
+    "grad_clip": 1.0,
+    "warmup_steps": 50,
+    "min_lr_ratio": 0.1,
+    "eval_interval": 100,
+    "eval_batch_size": 16,
+    "seed": 2026
+  }
+}
