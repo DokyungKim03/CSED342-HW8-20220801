@@ -137,7 +137,11 @@ class GPT(nn.Module):
         # Combine the embeddings, apply dropout, pass through the blocks,
         # and obtain the raw vocabulary scores using the final linear layer.
         # Output: return logits (B, T, V); do not apply softmax here.
-        raise NotImplementedError("TODO 2c: GPT forward")
+        x = self.drop(token_embeddings + position_embeddings)
+        for block in self.blocks:
+            x = block(x)
+        logits = self.lm_head(x)
+        return logits
         # END_YOUR_CODE: 2c
 
     def num_parameters(self):
@@ -155,7 +159,7 @@ def causal_lm_loss(logits, targets):
     # Inputs: scores, correct_tokens (already aligned).
     # Output: return the mean cross-entropy loss as a scalar tensor.
     # You may use F.cross_entropy.
-    raise NotImplementedError("TODO 2d: next-token loss")
+    return F.cross_entropy(scores, correct_tokens)
     # END_YOUR_CODE: 2d
 
 
