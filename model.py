@@ -203,7 +203,15 @@ def generate(model, idx, max_new_tokens, temperature=0.0, top_k=None, generator=
             # Predict the next token from the last position of context,
             # choose it with the helper, and append it to the full idx.
             # Output: update idx by adding one token per sequence.
-            raise NotImplementedError("TODO 2e: text generation")
+            logits = model(context)
+            next_scores = logits[:, -1, :]
+            next_token = select_next_token(
+                next_scores,
+                temperature=temperature,
+                top_k=top_k,
+                generator=generator,
+            )
+            idx = torch.cat((idx, next_token), dim=1)
             # END_YOUR_CODE: 2e
         return idx
     finally:
