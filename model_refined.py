@@ -78,7 +78,7 @@ class CausalSelfAttention(nn.Module):
         self.qk_norm = config.qk_norm
 
         kv_dim = self.n_kv_head * self.head_dim
-        self.c_attn = nn.Linear(config.n_embd, 2 * kv_dim, bias=config.use_bias)
+        self.c_attn = nn.Linear(config.n_embd, self.n_embd + 2 * kv_dim, bias=config.use_bias)
 
         self.c_proj = nn.Linear(config.n_embd, config.n_embd, bias=config.use_bias)
         self.attn_dropout = nn.Dropout(config.dropout)
@@ -102,7 +102,7 @@ class CausalSelfAttention(nn.Module):
         """Masked multi-head attention."""
         batch_size, length, embedding_size = x.shape
         kv_dim = self.n_kv_head * self.head_dim
-        q, k, v = torch.split(self.c_attn(x), [self.n_embd, kv_dim, kv_dim], dim=1)
+        q, k, v = torch.split(self.c_attn(x), [self.n_embd, kv_dim, kv_dim], dim=-1)
         # Each of q, k, v has shape (B, number of heads, T, head size).
         q = q.reshape(batch_size, length, self.n_head, self.head_dim).transpose(1, 2)
         k = k.reshape(batch_size, length, self.n_kv_head, self.head_dim).transpose(1, 2)
@@ -229,7 +229,7 @@ def causal_lm_loss(logits, targets):
     scores = logits.reshape(-1, logits.shape[-1])
     correct_tokens = targets.reshape(-1)
     # Copy your implementation of 2d from model.py or implement an alternative.
-    F.cross_entropy(scores, correct_tokens)
+    return F.cross_entropy(scores, correct_tokens)
 
 
 def train_step(model, optimizer, x, y, grad_clip=1.0):
