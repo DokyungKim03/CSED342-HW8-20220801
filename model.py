@@ -58,7 +58,11 @@ class CausalSelfAttention(nn.Module):
         # Compute scaled dot-product scores, mask future positions before
         # softmax, apply attention dropout, and aggregate the Value vectors.
         # Output: out (same shape as v). Do not use prebuilt attention.
-        raise NotImplementedError("TODO 2a: masked multi-head attention")
+        scores = (q @ k.transpose(-2, -1)) / math.sqrt(self.head_dim)
+        scores = scores.masked_fill(~mask, float("-inf"))
+        weights = F.softmax(scores, dim=-1)
+        weights = self.attn_dropout(weights)
+        out = weights @ v
         # END_YOUR_CODE: 2a
         out = out.transpose(1, 2).reshape(batch_size, length, embedding_size)
         return self.resid_dropout(self.c_proj(out))
