@@ -25,36 +25,110 @@ def get_batch(data, batch_size, block_size, device="cpu", generator=None):
     y = data[positions + 1].to(device)
     return x, y
 
+class RMSNorm(nn.Module):
+    """Root Mean Square Layer Normalization (Zhang & Sennrich, 2019)."""
+    def __init__(self, dim, eps=1e-5):
+        super().__init__()
+        self.eps = eps
+        self.weight = nn.Parameter(torch.ones(dim))
+
+    def forward(self, x):
+        rms = torch.rsqrt(x.pow(2).mean(dim=-1, keepdim=True) + self.eps)
+        return x * rms * self.weight
+
+
+def make_norm(config, dim=None):
+    size = config.n_embd if dim is None else dim
+    if config.norm_type == "rmsnorm":
+        return RMSNorm(size, eps=1e-5)
+    return nn.LayerNorm(size, eps=1e-5)
+
+
+def build_rope_cache(seq_len, head_dim, theta=10000.0):
+    if head_dim % 2 != 0:
+        raise ValueError("RoPE requires an even head_dim.")
+    inv_freq = 1.0 / (theta ** (torch.arange(0, head_dim, 2, dtype=torch.float32) / head_dim))
+    pos = torch.arange(seq_len, dtype=torch.float32)
+    freqs = torch.outer(pos, inv_freq)
+    cos = freqs.cos().view(1, 1, seq_len, head_dim // 2)
+    sin = freqs.sin().view(1, 1, seq_len, head_dim // 2)
+    return cos, sin
+
+
+def apply_rope(x, cos, sin):
+    x1 = x[..., 0::2]
+    x2 = x[..., 1::2]
+    out1 = x1 * cos - x2 * sin
+    out2 = x1 * sin + x2 * cos
+    return torch.stack((out1, out2), dim=-1).flatten(-2)
+
 
 class CausalSelfAttention(nn.Module):
     def __init__(self, config):
         super().__init__()
+        if config.n_embd % config.n_head != 0 or config.n_head % config.n_kv_head != 0:
+            raise ValueError("Invalid n_head / n_kv_head configuration.")
         self.n_head = config.n_head
+        self.n_kv_head = config.n_kv_head
+        self.n_rep = self.n_head // self.n_kv_head
         self.n_embd = config.n_embd
         self.head_dim = config.n_embd // config.n_head
         self.block_size = config.block_size
-        self.c_attn = nn.Linear(config.n_embd, 3 * config.n_embd)
-        self.c_proj = nn.Linear(config.n_embd, config.n_embd)
+        self.use_rope = config.use_rope
+        self.qk_norm = config.qk_norm
+
+        kv_dim = self.n_kv_head * self.head_dim
+        self.c_attn = nn.Linear(config.n_embd, 2 * kv_dim, bias=config.use_bias)
+
+        self.c_proj = nn.Linear(config.n_embd, config.n_embd, bias=config.use_bias)
         self.attn_dropout = nn.Dropout(config.dropout)
         self.resid_dropout = nn.Dropout(config.dropout)
+
+        if self.qk_norm:
+            self.q_norm = make_norm(config, self.head_dim)
+            self.k_norm = make_norm(config, self.head_dim)
         self.register_buffer(
             "causal_mask",
             torch.tril(torch.ones(config.block_size, config.block_size, dtype=torch.bool))
             .view(1, 1, config.block_size, config.block_size),
             persistent=False,
         )
-
+        if self.use_rope:
+            cos, sin = build_rope_cache(config.block_size, self.head_dim, config.rope_theta)
+            self.register_buffer("rope_cos", cos, persistent=False)
+            self.register_buffer("rope_sin", sin, persistent=False)
+            
     def forward(self, x):
         """Masked multi-head attention."""
         batch_size, length, embedding_size = x.shape
-        q, k, v = self.c_attn(x).chunk(3, dim=-1)
+        kv_dim = self.n_kv_head * self.head_dim
+        q, k, v = torch.split(self.c_attn(x), [self.n_embd, kv_dim, kv_dim], dim=1)
         # Each of q, k, v has shape (B, number of heads, T, head size).
-        q, k, v = [a.reshape(batch_size, length, self.n_head, self.head_dim)
-                   .transpose(1, 2) for a in (q, k, v)]
+        q = q.reshape(batch_size, length, self.n_head, self.head_dim).transpose(1, 2)
+        k = k.reshape(batch_size, length, self.n_kv_head, self.head_dim).transpose(1, 2)
+        v = v.reshape(batch_size, length, self.n_kv_head, self.head_dim).transpose(1, 2)
+
+        if self.qk_norm:
+            q = self.q_norm(q)
+            k = self.k_norm(k)
+
+        if self.use_rope:
+            cos = self.rope_cos[:, :, :length, :].to(dtype=q.dtype)
+            sin = self.rope_sin[:, :, :length, :].to(dtype=q.dtype)
+            q = apply_rope(q, cos, sin)
+            k = apply_rope(k, cos, sin)
+
+        if self.n_rep > 1:
+            k = k.repeat_interleave(self.n_rep, dim=1)
+            v = v.repeat_interleave(self.n_rep, dim=1)
         # True means the query may attend to the key position.
         mask = self.causal_mask[:, :, :length, :length]
         # Copy your implementation of 2a from model.py or implement an alternative.
-        raise NotImplementedError("Implement attention for Problem 3")
+        scores = (q @ k.transpose(-2, -1)) / math.sqrt(self.head_dim)
+        scores = scores.masked_fill(~mask, float("-inf"))
+        weights = F.softmax(scores, dim=-1)
+        weights = self.attn_dropout(weights)
+        out = weights @ v
         out = out.transpose(1, 2).reshape(batch_size, length, embedding_size)
         return self.resid_dropout(self.c_proj(out))
 
@@ -62,27 +136,42 @@ class CausalSelfAttention(nn.Module):
 class MLP(nn.Module):
     def __init__(self, config):
         super().__init__()
-        self.c_fc = nn.Linear(config.n_embd, 4 * config.n_embd)
-        self.gelu = nn.GELU(approximate="tanh")
-        self.c_proj = nn.Linear(4 * config.n_embd, config.n_embd)
+        self.mlp_type = config.mlp_type
+        if self.mlp_type == "swiglu":
+            self.c_gate_up = nn.Linear(config.n_embd, 2 * config.ffn_hidden, bias=config.use_bias)
+            self.c_proj = nn.Linear(config.ffn_hidden, config.n_embd, bias=config.use_bias)
+        else:
+            self.c_fc = nn.Linear(config.n_embd, config.ffn_hidden, bias=config.use_bias)
+            self.gelu = nn.GELU(approximate="tanh")
+            self.c_proj = nn.Linear(config.ffn_hidden, config.n_embd, bias=config.use_bias)
         self.dropout = nn.Dropout(config.dropout)
 
     def forward(self, x):
+        if self.mlp_type == "swiglu":
+            gate, up = self.c_gate_up(x).chunk(2, dim=-1)
+            return self.dropout(self.c_proj(F.silu(gate) * up))
         return self.dropout(self.c_proj(self.gelu(self.c_fc(x))))
 
 
 class Block(nn.Module):
     def __init__(self, config):
         super().__init__()
-        self.ln_1 = nn.LayerNorm(config.n_embd, eps=1e-5)
+        self.pre_norm = config.pre_norm
+        self.ln_1 = make_norm(config)
         self.attn = CausalSelfAttention(config)
-        self.ln_2 = nn.LayerNorm(config.n_embd, eps=1e-5)
+        self.ln_2 = make_norm(config)
         self.mlp = MLP(config)
 
     def forward(self, x):
         """Transformer block."""
         # Copy your implementation of 2b from model.py or implement an alternative.
-        raise NotImplementedError("Implement Transformer block for Problem 3")
+        if self.pre_norm:
+            x = x + self.attn(self.ln_1(x))
+            x = x + self.mlp(self.ln_2(x))
+            return x
+        x = self.ln_1(x + self.attn(x))
+        x = self.ln_2(x + self.mlp(x))
+        return x
 
 
 class GPT(nn.Module):
@@ -90,9 +179,10 @@ class GPT(nn.Module):
         super().__init__()
         self.config = config
         self.wte = nn.Embedding(config.vocab_size, config.n_embd)
-        self.wpe = nn.Embedding(config.block_size, config.n_embd)
+        self.wpe = None if config.use_rope else nn.Embedding(config.block_size, config.n_embd)
         self.drop = nn.Dropout(config.dropout)
         self.blocks = nn.ModuleList([Block(config) for _ in range(config.n_layer)])
+        self.ln_f = make_norm(config) if config.pre_norm else None
         # Unembedding: map each embedding to scores for the vocabulary.
         self.lm_head = nn.Linear(config.n_embd, config.vocab_size, bias=False)
         self.apply(self._init_weights)
@@ -110,14 +200,22 @@ class GPT(nn.Module):
         elif isinstance(module, nn.LayerNorm):
             nn.init.ones_(module.weight)
             nn.init.zeros_(module.bias)
+        elif isinstance(module, RMSNorm):
+            nn.init.ones_(module.weight)
 
     def forward(self, idx):
         """Predict next-token logits of shape (B, T, V), where V=512."""
-        positions = torch.arange(idx.shape[1], device=idx.device)
-        token_embeddings = self.wte(idx)
-        position_embeddings = self.wpe(positions)
+        x = self.wte(idx)
+        if self.wpe is not None:
+            positions = torch.arange(idx.shape[1], device=idx.device)
+            x = x + self.wpe(positions)
         # Copy your implementation of 2c from model.py or implement an alternative.
-        raise NotImplementedError("Implement GPT forward for Problem 3")
+        x = self.drop(x)
+        for block in self.blocks:
+            x = block(x)
+        if self.ln_f is not None:
+            x = self.ln_f(x)
+        return self.lm_head(x)
 
     def num_parameters(self):
         return sum(parameter.numel() for parameter in self.parameters())
@@ -131,7 +229,7 @@ def causal_lm_loss(logits, targets):
     scores = logits.reshape(-1, logits.shape[-1])
     correct_tokens = targets.reshape(-1)
     # Copy your implementation of 2d from model.py or implement an alternative.
-    raise NotImplementedError("Implement next-token loss for Problem 3")
+    F.cross_entropy(scores, correct_tokens)
 
 
 def train_step(model, optimizer, x, y, grad_clip=1.0):
@@ -169,7 +267,14 @@ def generate(model, idx, max_new_tokens, temperature=0.0, top_k=None, generator=
         for _ in range(max_new_tokens):
             context = idx[:, -model.config.block_size:]
             # Copy your implementation of 2e from model.py or implement an alternative.
-            raise NotImplementedError("Implement text generation for Problem 3")
+            logits = model(context)
+            next_token = select_next_token(
+                logits[:,-1,:],
+                temperature=temperature,
+                top_k=top_k,
+                generator=generator,
+            )
+            idx = torch.cat((idx, next_token), dim=1)
         return idx
     finally:
         model.train(was_training)
