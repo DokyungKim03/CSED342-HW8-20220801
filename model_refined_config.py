@@ -12,10 +12,10 @@ class GPTConfig:
     n_embd: int = 256
     dropout: float = 0.1
     pre_norm: bool = True
-    norm_type: str = "layernorm"
-    use_rope: bool = False
+    norm_type: str = "rmsnorm"
+    use_rope: bool = True
     rope_theta: float = 10000.0
-    use_bias: bool = True
+    use_bias: bool = False
     mlp_type: str = "gelu"
     ffn_hidden: int = 1024
     qk_norm: bool = False
