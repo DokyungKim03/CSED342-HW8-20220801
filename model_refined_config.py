@@ -6,9 +6,9 @@ from dataclasses import dataclass
 class GPTConfig:
     vocab_size: int = 512
     block_size: int = 128
-    n_layer: int = 6
+    n_layer: int = 8
     n_head: int = 8
-    n_kv_head: int = 8
+    n_kv_head: int = 2
     n_embd: int = 256
     dropout: float = 0.0
     pre_norm: bool = True
@@ -17,5 +17,5 @@ class GPTConfig:
     rope_theta: float = 10000.0
     use_bias: bool = False
     mlp_type: str = "swiglu"
-    ffn_hidden: int = 704
+    ffn_hidden: int = 576
     qk_norm: bool = True
