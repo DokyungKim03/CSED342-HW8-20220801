@@ -23,7 +23,7 @@ The table below reports full-run evaluation results on the official TinyStories 
 
 **Checkpoints:**
 - **Baseline (Problem 2):** [runs/baseline/best.pt](runs/baseline/best.pt)
-- **Best Refined (Problem 3):** [runs/exp5a_8l_lr1e3/best.pt](runs/exp5a_8l_lr1e3/best.pt)
+- **Best Refined (Problem 3):** [runs/refined/best.pt](runs/refined/best.pt)
 
 ### PPL (Perplexity)
 
