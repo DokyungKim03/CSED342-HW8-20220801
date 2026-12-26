@@ -16,6 +16,6 @@ class GPTConfig:
     use_rope: bool = True
     rope_theta: float = 10000.0
     use_bias: bool = False
-    mlp_type: str = "gelu"
-    ffn_hidden: int = 1024
-    qk_norm: bool = False
+    mlp_type: str = "swiglu"
+    ffn_hidden: int = 704
+    qk_norm: bool = True
