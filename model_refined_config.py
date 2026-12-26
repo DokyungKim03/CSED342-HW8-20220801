@@ -10,7 +10,7 @@ class GPTConfig:
     n_head: int = 8
     n_kv_head: int = 8
     n_embd: int = 256
-    dropout: float = 0.1
+    dropout: float = 0.0
     pre_norm: bool = True
     norm_type: str = "rmsnorm"
     use_rope: bool = True
