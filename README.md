@@ -12,15 +12,18 @@ Implement a small GPT language model based on a decoder-only Transformer. Proble
 
 ## Results
 
-Complete this table after training the baseline model (Problem 2). Include the same table in your report.
+The table below reports full-run evaluation results on the official TinyStories BPE-512 splits (context length 128, batch size 16, 5,000 training steps). The same table is included in the final report.
 
 | Model | Validation PPL ↓ | Test PPL ↓ | Parameters |
 | :--- | ---: | ---: | ---: |
-| Baseline (Problem 2) | [TODO] | [TODO] | [TODO] |
+| Baseline (Problem 2) | 8.1770 | 8.0394 | 4,902,400 |
+| Refined — 8L GQA + Modern Stack, LR 1e-3 (Problem 3) | **4.9454** | **4.9162** | 4,985,600 |
 
-**Report:** [Final report PDF](report/final_report.pdf) (create the `report/` directory yourself).
+**Report:** [Final report PDF](report/final_report.pdf)
 
-**Best checkpoint:** [best.pt](runs/baseline/best.pt)
+**Checkpoints:**
+- **Baseline (Problem 2):** [runs/baseline/best.pt](runs/baseline/best.pt)
+- **Best Refined (Problem 3):** [runs/exp5a_8l_lr1e3/best.pt](runs/exp5a_8l_lr1e3/best.pt)
 
 ### PPL (Perplexity)
 
@@ -50,14 +53,14 @@ Problem 3 is optional and assessed qualitatively for up to 20 additional points,
 
 ## 1. Setup
 
-Open the [course repository](https://github.com/CSED342-Postech/HW8), click **Use this template**, and create your own public repository named `CSED342-HW8-STUDENT_ID`. Replace `STUDENT_ID` with your student ID and `YOUR_USERNAME` with your GitHub username in the following commands:
+Clone this repository and move into the project root:
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/CSED342-HW8-STUDENT_ID.git
-cd CSED342-HW8-STUDENT_ID
+git clone https://github.com/DokyungKim03/CSED342-HW8-20220801.git
+cd CSED342-HW8-20220801
 ```
 
-Run the remaining commands from your repository root. The prepared TinyStories files and tokenizer are supplied in `data/tinystories_bpe/`. No separate download or preprocessing is needed. Do not change the data or tokenizer.
+Run the remaining commands from the repository root. The prepared TinyStories files and tokenizer are supplied in `data/tinystories_bpe/`. No separate download or preprocessing is needed.
 
 ```bash
 conda create -n hw8 python=3.12 -y
@@ -65,7 +68,7 @@ conda activate hw8
 python -m pip install -r requirements.txt
 ```
 
-For the CSE cluster, use `python -m pip install -r requirements-cluster.txt` instead. This specifies the CUDA 11.8 environment. Request a GPU through the cluster before training. 
+For the CSE cluster, use `python -m pip install -r requirements-cluster.txt` instead. All experiments in this repository were run locally on an NVIDIA GeForce RTX 4060 Ti (8GB VRAM) with Python 3.12 and PyTorch (CUDA 12.6).
 
 ### Provided model and data
 
@@ -78,12 +81,12 @@ The course uses a byte-level BPE tokenizer with a fixed vocabulary of **512** to
 | Attention heads | 8 |
 | Context length | 128 tokens |
 | Vocabulary size | 512 |
-| Baseline parameters | Approximately 4.90M |
+| Baseline parameters | 4,902,400 |
 | Batch size / training steps | 16 / 5,000 |
 
 ## 2. Implement the model (Problem 2 Part A)
 
-Complete the five TODO regions in `model.py`. The comments guide you through each task:
+The five TODO regions (`2a`–`2e`) are implemented in `model.py` without using prebuilt attention or Transformer modules:
 
 | TODO | Task | Points |
 | :--- | :--- | ---: |
@@ -93,17 +96,15 @@ Complete the five TODO regions in `model.py`. The comments guide you through eac
 | 2d | Next-token cross-entropy loss | 5 |
 | 2e | Text generation | 5 |
 
-The baseline model (Problem 2) uses Add & Norm after each attention and FeedForward sublayer, matching the lecture diagram. The model layers, splitting and joining attention heads, data batching, and training loop are provided. Follow the TODO comments. You must implement the attention calculation yourself. Do not use prebuilt attention or Transformer modules (including `nn.MultiheadAttention` and `F.scaled_dot_product_attention`). Do not load pretrained weights.
-
-For Problem 2, edit only the TODO regions in `model.py`. For Problem 3, use `model_refined.py` and `model_refined_config.py` or add new training configurations. Leave the other provided code and settings unchanged.
+Run the unit test suite (8/8 tests pass):
 
 ```bash
 python -m unittest discover -s tests -v
 ```
 
-Tests may fail before all the related TODOs are implemented. Commit your implementation as you work.
-
 ## 3. Train, evaluate, and generate (Problem 2 Part B)
+
+Reproduction commands for the baseline model (batch size 16, 5,000 steps, default `configs/small.json`):
 
 ```bash
 python train.py --out runs/baseline --device auto
@@ -112,33 +113,53 @@ python evaluate.py --checkpoint runs/baseline/best.pt --split test
 python sample.py --checkpoint runs/baseline/best.pt --prompt "Once upon a time"
 ```
 
-`--device auto` selects an available CUDA, or CPU device. Use `--device cuda:0` for a specific GPU. Default training uses batch size 16, 5,000 steps, and the provided model and training settings.
-
-Training saves `best.pt`, `last.pt`, and `summary.json` in the output directory. The best checkpoint is selected using the validation loss. Evaluation saves `val_metrics.json` or `test_metrics.json` next to the checkpoint. The sample command prints generated text. Record your full-run results in the table above and include a generated example and a short discussion in your report. Use the provided settings for Problem 2. A separate experiment log is not required.
-
 ## 4. Further improvements (Problem 3 — optional, up to 20 points)
 
-Explore ways to improve model performance. You may try different model architectures or training methods, including ideas from the lecture (e.g., activation functions, positional encoding, attention heads, learning rate, or dropout). You may focus on one idea or try several; there is no required method or minimum number of experiments. Problems 1 and 2 alone are worth 100 points.
+All Problem 3 experiments are implemented in `model_refined.py` and configured via `model_refined_config.py` (keeping `model.py` unchanged), strictly respecting the 5M parameter limit, `vocab_size=512`, `block_size=128`, and the exact same training budget (**5,000 steps, batch size 16, seed 2026**) for a fair comparison against the baseline.
 
-For Problem 3, use `model_refined.py` to implement your improved model and `model_refined_config.py` to change model settings. You may reuse, modify, or replace your implementations from `model.py` and add new functions or classes. Use `GPTConfig` from `model_refined_config.py`. For training changes, use a custom training configuration (`--config`) or command-line arguments such as `--lr`.
+### Reproduction commands (Best Refined Model — Exp 5a-1)
 
-Keep your completed Problem 2 implementation in `model.py` unchanged so that you can compare it with your improved model.
+Ensure `model_refined_config.py` is set to the final Exp 5a-1 configuration (`n_layer=8`, `n_head=8`, `n_kv_head=2`, `n_embd=256`, `ffn_hidden=576`, `dropout=0.0`, `pre_norm=True`, `norm_type="rmsnorm"`, `use_rope=True`, `use_bias=False`, `mlp_type="swiglu"`, `qk_norm=True`), then run:
 
 ```bash
-python train.py --module model_refined --out runs/refinement --device auto
-python evaluate.py --module model_refined --checkpoint runs/refinement/best.pt --split val
+python train.py --module model_refined --config configs/refined_5k.json --out runs/exp5a_8l_lr1e3 --device auto
+python evaluate.py --checkpoint runs/exp5a_8l_lr1e3/best.pt --split val
+python evaluate.py --checkpoint runs/exp5a_8l_lr1e3/best.pt --split test
+python sample.py --checkpoint runs/exp5a_8l_lr1e3/best.pt --prompt "Once upon a time"
 ```
 
-Keep the optional model within 5M parameters and use the same dataset and evaluation procedure, including the fixed BPE tokenizer with vocabulary size 512 and context length 128. If you attempt Problem 3, briefly explain each method you tried, why you chose it, and what the results show. Compare measured validation PPL and parameter counts with the baseline model (Problem 2), and cite any resources used. Optional results do not replace the required result table.
+### Ablation study results
 
 | Method / change (optional) | Validation PPL ↓ | Parameters |
 | :--- | ---: | ---: |
-| Baseline (Problem 2) | [TODO] | [TODO] |
-| Your experiment | [TODO] | [TODO] |
+| Baseline (Problem 2: 6L Post-LN, WPE, GELU, Dropout 0.1, LR 3e-4) | 8.1770 | 4,902,400 |
+| Exp 1: Pre-LN + final LayerNorm (`ln_f`) | 6.8586 | 4,902,912 |
+| Exp 2: + RMSNorm, RoPE (no WPE), bias-free Linear layers | 6.1294 | 4,852,992 |
+| Exp 3: + SwiGLU FFN (`hidden=704`) + QK-Norm | 5.4621 | 4,951,680 |
+| Exp 4a: + Dropout `0.0` (6L MHA, LR 3e-4) | 5.2269 | 4,951,680 |
+| Exp 4b: 8L GQA (`8q/2kv`, `hidden=576`), Dropout `0.0`, LR 3e-4 | 5.2177 | 4,985,600 |
+| **Exp 5a-1 (Best): 8L GQA + `configs/refined_5k.json` (LR 1.0e-3, warmup 150)** | **4.9454** | **4,985,600** |
+| Exp 5a-2: 8L GQA + LR 1.5e-3 (overshooting / depth sensitivity) | 5.0112 | 4,985,600 |
+| Exp 5a-3: 6L MHA + `configs/refined_5k.json` (LR 1.0e-3, warmup 150) | 4.9973 | 4,951,680 |
+| Exp 5a-4: 6L MHA + LR 1.5e-3 | 5.0016 | 4,951,680 |
 
-Add rows as needed if you attempt this problem; otherwise, you may omit this table. Make a separate, meaningful commit for each improvement or experiment, and push your changes to GitHub as you work.
+### Summary of methods and findings
 
-**Evaluation:** Up to 20 additional points will be awarded based on a qualitative assessment of your work, considering the improvement in validation PPL, the variety and depth of the methods attempted, the quality of implementation, and the explanation and analysis of results. A lower PPL alone does not guarantee full credit. Meaningful attempts that do not improve PPL will also be considered.
+- **Pre-LN + final LayerNorm (Exp 1, −1.3184 PPL):** Moving normalization to the input of each sublayer keeps the residual stream clean, improving gradient flow and accelerating convergence within 5,000 steps.
+- **RMSNorm + RoPE + bias-free projections (Exp 2, −0.7292 PPL):** Replacing learned absolute positional embeddings (`wpe`) with Rotary Position Embeddings (RoPE) and switching to RMSNorm improved generalization while freeing ~50k parameters.
+- **SwiGLU + QK-Norm (Exp 3, −0.6673 PPL):** Reinvesting the freed budget into a gated SwiGLU FFN (`hidden=704`) increased representational capacity, while QK-Norm stabilized attention logits.
+- **Removing Dropout (Exp 4a, −0.2352 PPL):** Because 5,000 steps at batch size 16 covers only ~2.96 epochs (underfitting regime, with validation loss remaining below training loss), removing dropout accelerated learning without overfitting.
+- **Depth vs. Width via GQA and LR scaling (Exp 4b & 5a):** Reallocating KV-projection parameters via Grouped-Query Attention (8 query / 2 KV heads) allowed deepening the model from 6 to 8 layers under 5M parameters. Under the conservative baseline LR (`3e-4`), 8L GQA barely outperformed 6L MHA (`5.2177` vs. `5.2269`). Raising peak LR to `1.0e-3` unlocked the deeper model's advantage, reaching **4.9454 Val PPL** and **4.9162 Test PPL** (−39.5% Val PPL vs. baseline, `0.9828` Test BPB). Pushing LR further to `1.5e-3` degraded both models, with the deeper 8L model proving more sensitive (`+0.0658` vs. `+0.0043` for 6L).
+
+### References
+
+- Vaswani et al. (2017), *Attention Is All You Need* (Transformer)
+- Xiong et al. (2020), *On Layer Normalization in the Transformer Architecture* (Pre-LN)
+- Zhang & Sennrich (2019), *Root Mean Square Layer Normalization* (RMSNorm)
+- Su et al. (2021), *RoFormer: Enhanced Transformer with Rotary Position Embedding* (RoPE)
+- Shazeer (2020), *GLU Variants Improve Transformer* (SwiGLU)
+- Dehghani et al. (2023), *Scaling Vision Transformers to 22 Billion Parameters* (QK-Norm)
+- Ainslie et al. (2023), *GQA: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints* (GQA)
 
 ## 5. Submit
 
